@@ -1,4 +1,6 @@
 //unit tests for server/game (role 2), same no-framework style as test_board.cpp
+//no sockets: a Harness plays the part of the server loop and records what Game sends
+//build and run with  make test-game
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -7,18 +9,23 @@
 #include "../common/rules.h"
 #include "../server/game.h"
 
+//how many CHECKs failed across all tests
 static int g_failures = 0;
+//list of every test, filled before main runs
 static std::vector<std::pair<const char*, std::function<void()>>>& registry() {
     static std::vector<std::pair<const char*, std::function<void()>>> r;
     return r;
 }
+//adds a test to the registry when the program starts
 struct Registrar {
     Registrar(const char* name, std::function<void()> fn) { registry().push_back({name, fn}); }
 };
+//TEST(name) { ... } declares a test and registers it
 #define TEST(name)                                         \
     static void name();                                    \
     static Registrar reg_##name(#name, name);              \
     static void name()
+//CHECK prints the failing line and keeps going instead of stopping
 #define CHECK(cond)                                                        \
     do {                                                                   \
         if (!(cond)) {                                                     \
@@ -27,32 +34,41 @@ struct Registrar {
         }                                                                  \
     } while (0)
 
+//a list of protocol lines, compared with == in the tests
 using Lines = std::vector<std::string>;
 
 //wraps a Game and collects what it sends to each player, like the server loop would
 struct Harness {
     Game g;
-    Lines out[2];
-    std::vector<int> kicks;
-    Lines log;
+    Lines out[2];             //lines sent to each player, until take() empties them
+    std::vector<int> kicks;   //every slot Game asked to close, in order
+    Lines log;                //every log event
 
+    //timeout is passed straight to Game, 0 = no turn timeout
     explicit Harness(double timeout = 0) : g(timeout) {}
 
+    //drain Game's three queues after every call, the same thing the real server does
     void pump() {
         for (OutMsg& m : g.takeOutgoing()) out[m.player].push_back(m.text);
         for (int k : g.takeKicks()) kicks.push_back(k);
         for (std::string& l : g.takeLog()) log.push_back(l);
     }
+    //a client connects on slot p, with a made-up address for the log
     void connect(int p) { g.onConnect(p, "10.0.0." + std::to_string(p + 1) + ":5555"); pump(); }
+    //player p sends one protocol line
     void say(int p, const std::string& line) { g.onLine(p, line); pump(); }
+    //player p's connection closes
     void leave(int p) { g.onDisconnect(p); pump(); }
+    //time passes, t is in seconds
     void tick(double t) { g.tick(t); pump(); }
 
     //everything sent to p since the last take(p)
     Lines take(int p) { Lines v; v.swap(out[p]); return v; }
+    //newest line sent to p, "" if none
     std::string last(int p) const { return out[p].empty() ? "" : out[p].back(); }
 };
 
+//true if s begins with prefix, used to check "ERR " replies without the exact reason
 static bool startsWith(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
 
 //same fleet for both players: every ship horizontal from column 1 on rows A, C, E, G, I
@@ -67,17 +83,19 @@ static Lines fleetCells() {
         for (int c = 1; c <= SHIPS[s].len; ++c) v.push_back(std::string(1, rows[s]) + std::to_string(c));
     return v;
 }
-//water cells for that fleet (rows B, D, F, H, J)
+//water cells for that fleet (rows B, D, F, H, J), i from 0 to 49 gives a different cell each time
 static std::string waterCell(int i) {
     return std::string(1, "BDFHJ"[i / 10]) + std::to_string(i % 10 + 1);
 }
 
+//Ann connects and joins as P1, then Bob as P2
 static void joinBoth(Harness& h) {
     h.connect(0);
     h.say(0, "HELLO Ann");
     h.connect(1);
     h.say(1, "HELLO Bob");
 }
+//player p places the whole FLEET
 static void placeFleet(Harness& h, int p) {
     for (const char* line : FLEET) h.say(p, line);
 }
@@ -90,8 +108,9 @@ static void startGame(Harness& h) {
     h.take(1);
 }
 
-//---------------------------------------------------------------- HELLO
+//---- HELLO ----
 
+//P1 gets WELCOME 1 and WAIT, P2 gets WELCOME 2, then placing starts
 TEST(hello_gets_welcome_and_first_player_waits) {
     Harness h;
     h.connect(0);
@@ -108,6 +127,7 @@ TEST(hello_gets_welcome_and_first_player_waits) {
     CHECK(h.g.name(0) == "Ann" && h.g.name(1) == "Bob");
 }
 
+//PLACE and FIRE before HELLO get ERR and change nothing
 TEST(commands_before_hello_rejected) {
     Harness h;
     h.connect(0);
@@ -118,6 +138,7 @@ TEST(commands_before_hello_rejected) {
     CHECK(!h.g.board(0).isPlaced(0));
 }
 
+//HELLO with no name and a second HELLO are both rejected, the first name stays
 TEST(hello_twice_and_without_name_rejected) {
     Harness h;
     h.connect(0);
@@ -130,6 +151,7 @@ TEST(hello_twice_and_without_name_rejected) {
     CHECK(h.g.name(0) == "Ann");
 }
 
+//names with spaces become one token, long names are cut to MAX_NAME
 TEST(name_is_one_token_and_capped) {
     Harness h;
     h.connect(0);
@@ -140,6 +162,7 @@ TEST(name_is_one_token_and_capped) {
     CHECK(h.g.name(1).size() == Game::MAX_NAME);
 }
 
+//blank lines, lowercase commands and a trailing \r all work, as typed in nc
 TEST(lenient_parsing_for_nc) {
     Harness h;
     h.connect(0);
@@ -152,6 +175,7 @@ TEST(lenient_parsing_for_nc) {
     CHECK(h.last(0) == "PLACE_OK CARRIER");   //reply is always canonical uppercase
 }
 
+//a command the protocol doesn't have gets ERR naming it
 TEST(unknown_command_rejected) {
     Harness h;
     h.connect(0);
@@ -161,8 +185,9 @@ TEST(unknown_command_rejected) {
     CHECK(h.last(0) == "ERR unknown command DANCE");
 }
 
-//---------------------------------------------------------------- PLACE
+//---- PLACE ----
 
+//P1 can place ships before P2 has even connected
 TEST(first_player_can_place_while_waiting) {
     Harness h;
     h.connect(0);
@@ -172,6 +197,7 @@ TEST(first_player_can_place_while_waiting) {
     CHECK(h.g.board(0).isPlaced(0));
 }
 
+//every kind of bad PLACE gets one ERR each and the board stays as it was
 TEST(place_errors_leave_board_unchanged) {
     Harness h;
     joinBoth(h);
@@ -193,11 +219,12 @@ TEST(place_errors_leave_board_unchanged) {
         h.say(0, line);
         CHECK(startsWith(h.last(0), "ERR "));
     }
-    CHECK(h.take(0).size() == sizeof bad / sizeof bad[0]);
-    CHECK(!h.g.board(0).isPlaced(2));
-    CHECK(h.g.board(0).shipAt(0, 0) == 0);
+    CHECK(h.take(0).size() == sizeof bad / sizeof bad[0]);   //exactly one reply per bad line
+    CHECK(!h.g.board(0).isPlaced(2));                        //the cruiser never got placed
+    CHECK(h.g.board(0).shipAt(0, 0) == 0);                   //the carrier is still at A1
 }
 
+//P2 gets no message at all while P1 places, so ship positions never leak
 TEST(opponent_never_sees_placements) {
     Harness h;
     joinBoth(h);
@@ -206,6 +233,7 @@ TEST(opponent_never_sees_placements) {
     CHECK(h.take(1).empty());   //fog of war: nothing about P1's ships reaches P2
 }
 
+//after the 5th PLACE_OK, WAIT is sent again because the opponent isn't done
 TEST(wait_after_fleet_complete_if_opponent_not_done) {
     Harness h;
     joinBoth(h);
@@ -218,6 +246,7 @@ TEST(wait_after_fleet_complete_if_opponent_not_done) {
     CHECK(h.g.phase() == Phase::Placing);
 }
 
+//the last ship placed sends START to both, then YOUR_TURN to P1 and OPP_TURN to P2
 TEST(start_when_both_fleets_placed) {
     Harness h;
     joinBoth(h);
@@ -232,6 +261,7 @@ TEST(start_when_both_fleets_placed) {
     CHECK(h.g.turn() == 0);
 }
 
+//P1 finishes placing before P2 arrives, the game still starts once P2 is done
 TEST(early_fleet_then_late_opponent_starts) {
     Harness h;
     h.connect(0);
@@ -246,6 +276,7 @@ TEST(early_fleet_then_late_opponent_starts) {
     CHECK(h.last(0) == "YOUR_TURN");
 }
 
+//no more placing once the battle has started
 TEST(place_during_play_rejected) {
     Harness h;
     startGame(h);
@@ -253,6 +284,7 @@ TEST(place_during_play_rejected) {
     CHECK(h.last(0) == "ERR placing is over");
 }
 
+//the server log shows the real boards at START (P1's carrier on row A)
 TEST(board_dumps_in_log_at_start) {
     Harness h;
     startGame(h);
@@ -262,8 +294,9 @@ TEST(board_dumps_in_log_at_start) {
     CHECK(found);
 }
 
-//---------------------------------------------------------------- FIRE
+//---- FIRE ----
 
+//FIRE during placing is rejected
 TEST(fire_before_start_rejected) {
     Harness h;
     joinBoth(h);
@@ -272,6 +305,7 @@ TEST(fire_before_start_rejected) {
     CHECK(h.last(0) == "ERR game has not started");
 }
 
+//P2 firing on P1's turn gets ERR, P1 hears nothing and the board isn't touched
 TEST(fire_out_of_turn_rejected) {
     Harness h;
     startGame(h);
@@ -282,6 +316,7 @@ TEST(fire_out_of_turn_rejected) {
     CHECK(!h.g.board(0).firedAt(0, 0));
 }
 
+//a miss: RESULT to the shooter, OPP_FIRED to the target, then the turn swaps
 TEST(miss_swaps_turns) {
     Harness h;
     startGame(h);
@@ -291,6 +326,7 @@ TEST(miss_swaps_turns) {
     CHECK(h.g.turn() == 1);
 }
 
+//a hit swaps the turn too (strict alternation, no extra shot)
 TEST(hit_also_swaps_turns) {
     Harness h;
     startGame(h);
@@ -300,6 +336,7 @@ TEST(hit_also_swaps_turns) {
     CHECK(h.g.turn() == 1);
 }
 
+//the shot that finishes a ship says SUNK and names it
 TEST(sunk_names_the_ship) {
     Harness h;
     startGame(h);
@@ -312,6 +349,7 @@ TEST(sunk_names_the_ship) {
     CHECK(h.g.board(1).isSunk(shipIndex("DESTROYER")));
 }
 
+//firing at a cell already fired at gets ERR and the same player keeps the turn
 TEST(same_cell_twice_rejected_turn_kept) {
     Harness h;
     startGame(h);
@@ -325,6 +363,7 @@ TEST(same_cell_twice_rejected_turn_kept) {
     CHECK(h.g.turn() == 0);
 }
 
+//malformed FIREs (arg count, bad or off-board cells) get ERR and keep the turn
 TEST(bad_fire_syntax_rejected_turn_kept) {
     Harness h;
     startGame(h);
@@ -343,10 +382,11 @@ static void playToP1Win(Harness& h) {
     Lines targets = fleetCells();
     for (size_t i = 0; i < targets.size(); ++i) {
         h.say(0, "FIRE " + targets[i]);
-        if (i + 1 < targets.size()) h.say(1, "FIRE " + waterCell((int)i));
+        if (i + 1 < targets.size()) h.say(1, "FIRE " + waterCell((int)i));   //no reply after the winning shot
     }
 }
 
+//a whole game: last ship sunk, WIN / LOSE sent, both closed, server back to waiting
 TEST(full_game_win_lose_then_reset) {
     Harness h;
     startGame(h);
@@ -362,6 +402,7 @@ TEST(full_game_win_lose_then_reset) {
     CHECK(h.g.freeSlot() == 0);
 }
 
+//bytes or a disconnect arriving from a kicked player after game over are ignored
 TEST(lines_after_kick_are_ignored) {
     Harness h;
     startGame(h);
@@ -373,6 +414,7 @@ TEST(lines_after_kick_are_ignored) {
     CHECK(h.take(0).empty() && h.take(1).empty());
 }
 
+//after a reset a second game starts with fresh boards
 TEST(new_game_after_reset) {
     Harness h;
     startGame(h);
@@ -387,8 +429,9 @@ TEST(new_game_after_reset) {
     CHECK(h.take(0)[0] == "RESULT A1 HIT");
 }
 
-//---------------------------------------------------------------- disconnects
+//---- disconnects ----
 
+//P2 leaving mid-game sends OPP_LEFT to P1, closes P1 and resets
 TEST(disconnect_mid_game_sends_opp_left) {
     Harness h;
     startGame(h);
@@ -401,6 +444,7 @@ TEST(disconnect_mid_game_sends_opp_left) {
     CHECK(h.g.freeSlot() == 0);
 }
 
+//leaving during placing also ends the game with OPP_LEFT
 TEST(disconnect_during_placing_sends_opp_left) {
     Harness h;
     joinBoth(h);
@@ -411,6 +455,7 @@ TEST(disconnect_during_placing_sends_opp_left) {
     CHECK(h.g.phase() == Phase::WaitingForPlayers);
 }
 
+//leaving before a game exists only frees that slot, the other client stays connected
 TEST(disconnect_while_waiting_frees_only_that_slot) {
     Harness h;
     h.connect(0);
@@ -428,6 +473,7 @@ TEST(disconnect_while_waiting_frees_only_that_slot) {
     CHECK(h.take(0)[0] == "WELCOME 1");
 }
 
+//freeSlot fills slot 0 first and reports -1 when both are taken
 TEST(free_slot_reports_full) {
     Harness h;
     CHECK(h.g.freeSlot() == 0);
@@ -437,8 +483,9 @@ TEST(free_slot_reports_full) {
     CHECK(h.g.freeSlot() == -1);
 }
 
-//---------------------------------------------------------------- turn timeout
+//---- turn timeout ----
 
+//with no timeout set, even a huge wait ends nothing
 TEST(timeout_off_by_default) {
     Harness h;
     h.tick(0);
@@ -448,6 +495,7 @@ TEST(timeout_off_by_default) {
     CHECK(h.g.phase() == Phase::Playing);
 }
 
+//with a 30s timeout, P1 is fine at 29s and loses just after 30s
 TEST(stalled_player_loses_on_timeout) {
     Harness h(30);
     h.tick(100);
@@ -461,6 +509,7 @@ TEST(stalled_player_loses_on_timeout) {
     CHECK(h.kicks.size() == 2);
 }
 
+//the clock restarts on every turn, so it's P2 who times out here, not P1
 TEST(timeout_restarts_every_turn) {
     Harness h(30);
     h.tick(0);
@@ -474,6 +523,7 @@ TEST(timeout_restarts_every_turn) {
     CHECK(h.last(0) == "GAME_OVER WIN");
 }
 
+//placing is never timed, only turns are
 TEST(no_timeout_while_placing) {
     Harness h(30);
     h.tick(0);
@@ -482,6 +532,7 @@ TEST(no_timeout_while_placing) {
     CHECK(h.g.phase() == Phase::Placing);
 }
 
+//runs every test, prints PASS/FAIL for each, exit code 1 if any failed
 int main() {
     int failedTests = 0;
     for (auto& t : registry()) {
