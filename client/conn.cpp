@@ -17,8 +17,10 @@ Conn::Conn() : impl_(new Impl) {
     (void)inited;
 }
 
+//close first so the server gets a FIN
 Conn::~Conn() { close(); delete impl_; }
 
+//resets old state, then starts a non-blocking connect
 bool Conn::start(const std::string& host, int port) {
     close();
     impl_->r = LineReader();
@@ -33,6 +35,7 @@ bool Conn::start(const std::string& host, int port) {
     return true;
 }
 
+//finish connecting, then read whatever arrived
 Conn::Status Conn::poll() {
     Impl& m = *impl_;
     if (m.st == Status::Connecting) {
@@ -54,12 +57,15 @@ Conn::Status Conn::poll() {
     return m.st;
 }
 
+//one full line from the LineReader
 bool Conn::nextLine(std::string& out) { return impl_->r.next(out); }
 
+//only works once connected
 bool Conn::send(const std::string& line) {
     return impl_->st == Status::Connected && sendLine(impl_->s, line);
 }
 
+//also cancels a connect still in progress
 void Conn::close() {
     impl_->c.cancel();
     closeSock(impl_->s);
@@ -67,6 +73,7 @@ void Conn::close() {
     if (impl_->st != Status::Idle) impl_->st = Status::Closed;
 }
 
+//getters
 Conn::Status Conn::status() const { return impl_->st; }
 const std::string& Conn::error() const { return impl_->err; }
 const std::string& Conn::peer() const { return impl_->peer; }
