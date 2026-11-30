@@ -43,14 +43,17 @@
                    E_HOSTUNREACH = EHOSTUNREACH, E_TIMEDOUT = ETIMEDOUT;
 #endif
 
+//convert between our sock_t and the OS socket type
 static native_t N(sock_t s)   { return (native_t)s; }
 static sock_t   H(native_t s) { return (sock_t)s; }
 
+//seconds from a clock that never jumps
 static double nowSec() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
+//socket error code to a readable message
 static std::string errText(int e) {
     if (e == E_REFUSED) return "connection refused (is the host running and the port right?)";
     if (e == E_INUSE) return "port already in use";
@@ -59,6 +62,7 @@ static std::string errText(int e) {
     return "socket error " + std::to_string(e);
 }
 
+//make socket calls return immediately
 static bool setNonBlocking(native_t s) {
 #ifdef _WIN32
     u_long on = 1;
@@ -78,6 +82,7 @@ static bool makeAddr(const std::string& ip, uint16_t port, sockaddr_in& a) {
     return inet_pton(AF_INET, host.c_str(), &a.sin_addr) == 1;
 }
 
+//socket, bind to the port on all interfaces, listen
 static native_t openListener(uint16_t port, int& err, int backlog = 1) {
     native_t ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (H(ls) == BAD_SOCK) { err = lastErr(); return ls; }
