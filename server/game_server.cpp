@@ -13,10 +13,13 @@ static double nowSec() {
 //slot 0 -> "P1", slot 1 -> "P2"
 static std::string tag(int p) { return "P" + std::to_string(p + 1); }
 
+//Game sits behind a pointer, avoids a name clash
 GameServer::GameServer(double turnTimeoutSec) : timeout_(turnTimeoutSec), game_(new Game(turnTimeoutSec)) {}
 
+//closes all sockets
 GameServer::~GameServer() { stop(); }
 
+//restarts cleanly if already running
 bool GameServer::start(uint16_t port) {
     stop();
     err_.clear();
@@ -26,6 +29,7 @@ bool GameServer::start(uint16_t port) {
     return true;
 }
 
+//fresh Game so the next host starts clean
 void GameServer::stop() {
     for (int p = 0; p < 2; ++p) closeSlot(p);
     closeSock(listen_);
@@ -33,12 +37,14 @@ void GameServer::stop() {
     game_.reset(new Game(timeout_));
 }
 
+//swap hands over the lines and empties ours
 std::vector<std::string> GameServer::takeLog() {
     std::vector<std::string> out;
     out.swap(log_);
     return out;
 }
 
+//one pass of the server loop
 void GameServer::step(int waitMs) {
     if (!running()) return;
     waitReadable({listen_, slots_[0].s, slots_[1].s}, waitMs);
@@ -51,6 +57,7 @@ void GameServer::step(int waitMs) {
     acceptNew();
 }
 
+//loop because several players may be waiting
 void GameServer::acceptNew() {
     for (sock_t s; (s = acceptClient(listen_)) != BAD_SOCK;) {
         prepareSocket(s);
@@ -71,6 +78,7 @@ void GameServer::acceptNew() {
     }
 }
 
+//stops early if Game kicks this player
 void GameServer::readSlot(int p) {
     sock_t s = slots_[p].s;
     bool open = slots_[p].r.pump(s);
@@ -104,6 +112,7 @@ void GameServer::flush() {
     }
 }
 
+//reset the slot so it can be reused
 void GameServer::closeSlot(int p) {
     closeSock(slots_[p].s);   //sends FIN
     slots_[p] = Slot{};

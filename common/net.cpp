@@ -102,6 +102,7 @@ static native_t openListener(uint16_t port, int& err, int backlog = 1) {
     return ls;
 }
 
+//Winsock needs WSAStartup before any socket call
 bool netInit() {
 #ifdef _WIN32
     WSADATA w;
@@ -112,6 +113,7 @@ bool netInit() {
 #endif
 }
 
+//pairs with WSAStartup, nothing to do on POSIX
 void netShutdown() {
 #ifdef _WIN32
     WSACleanup();
@@ -119,6 +121,7 @@ void netShutdown() {
 }
 
 
+//accept() blocks until a player connects
 sock_t hostAndWait(uint16_t port) {
     int err = 0;
     native_t ls = openListener(port, err);
@@ -128,6 +131,7 @@ sock_t hostAndWait(uint16_t port) {
     return H(s);
 }
 
+//connect() blocks until the handshake finishes or fails
 sock_t joinPeer(const std::string& ip, uint16_t port) {
     sockaddr_in a;
     if (!makeAddr(ip, port, a)) return BAD_SOCK;
@@ -141,6 +145,7 @@ sock_t joinPeer(const std::string& ip, uint16_t port) {
 }
 
 
+//every error path ends here
 ConnState Connector::fail(const std::string& why) {
     cancel();
     err_ = why;
@@ -148,6 +153,7 @@ ConnState Connector::fail(const std::string& why) {
     return state_;
 }
 
+//non-blocking listener, poll() checks for a player
 bool Connector::hostStart(uint16_t port) {
     cancel();
     hosting_ = true;
@@ -160,6 +166,7 @@ bool Connector::hostStart(uint16_t port) {
     return true;
 }
 
+//non-blocking connect, usually still pending when it returns
 bool Connector::joinStart(const std::string& ip, uint16_t port, double timeoutSec) {
     cancel();
     hosting_ = false;
@@ -180,6 +187,7 @@ bool Connector::joinStart(const std::string& ip, uint16_t port, double timeoutSe
     return true;
 }
 
+//host: try accept(). join: check connect with select()
 ConnState Connector::poll() {
     if (state_ != ConnState::Waiting) return state_;
 
@@ -217,6 +225,7 @@ ConnState Connector::poll() {
     return state_;
 }
 
+//caller now owns the socket
 sock_t Connector::take() {
     if (state_ != ConnState::Connected) return BAD_SOCK;
     sock_t s = sock_;
@@ -225,6 +234,7 @@ sock_t Connector::take() {
     return s;
 }
 
+//safe to call any time
 void Connector::cancel() {
     if (listen_ != BAD_SOCK) closeNative(N(listen_));
     if (sock_ != BAD_SOCK) closeNative(N(sock_));
@@ -233,6 +243,7 @@ void Connector::cancel() {
     err_.clear();
 }
 
+//backlog 4 so a third player can be rejected
 sock_t listenOn(uint16_t port, std::string& errOut) {
     int err = 0;
     native_t ls = openListener(port, err, 4);
@@ -241,10 +252,12 @@ sock_t listenOn(uint16_t port, std::string& errOut) {
     return H(ls);
 }
 
+//non-blocking listener, so this never waits
 sock_t acceptClient(sock_t listener) {
     return H(accept(N(listener), nullptr, nullptr));
 }
 
+//select() on all sockets with a timeout
 void waitReadable(const std::vector<sock_t>& socks, int ms) {
     fd_set rd;
     FD_ZERO(&rd);
@@ -261,6 +274,7 @@ void waitReadable(const std::vector<sock_t>& socks, int ms) {
     select((int)top + 1, &rd, nullptr, nullptr, &tv);
 }
 
+//GetAdaptersAddresses on Windows, getifaddrs elsewhere
 std::vector<std::string> localAddresses() {
     std::vector<std::string> out;
     auto add = [&](in_addr ia) {
@@ -295,12 +309,14 @@ std::vector<std::string> localAddresses() {
 }
 
 
+//TCP_NODELAY sends small messages without delay
 bool prepareSocket(sock_t s) {
     int one = 1;
     setsockopt(N(s), IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
     return setNonBlocking(N(s));
 }
 
+//loops until every byte is sent
 bool sendLine(sock_t s, const std::string& line) {
     std::string msg = line + "\n";
     size_t off = 0;
@@ -313,6 +329,7 @@ bool sendLine(sock_t s, const std::string& line) {
     return true;
 }
 
+//recv() until empty; 0 bytes means the peer closed
 bool LineReader::pump(sock_t s) {
     char tmp[512];
     for (;;) {
@@ -327,6 +344,7 @@ bool LineReader::pump(sock_t s) {
     }
 }
 
+//also drops a trailing \r from Windows tools
 bool LineReader::next(std::string& out) {
     size_t p = buf.find('\n');
     if (p == std::string::npos) return false;
@@ -336,6 +354,7 @@ bool LineReader::next(std::string& out) {
     return true;
 }
 
+//getpeername gives the remote IP and port
 std::string peerAddress(sock_t s) {
     sockaddr_in a{};
     socklen_t len = sizeof a;
@@ -345,6 +364,7 @@ std::string peerAddress(sock_t s) {
     return std::string(ip) + ":" + std::to_string(ntohs(a.sin_port));
 }
 
+//ignores BAD_SOCK
 void closeSock(sock_t s) {
     if (s != BAD_SOCK) closeNative(N(s));
 }
