@@ -1,10 +1,15 @@
 // view.cpp - draws the connect screen, both grids, status strip and log strip.
+//
+// Fog of war: ENEMY WATERS is drawn only from our own shot results, so
+// cells we haven't hit stay plain water.
+// Things drawn later go on top: water, then ships, then shots, then highlights.
 #include "view.h"
 
 #include <cmath>
 #include <string>
 
 // ------------------------------------------------------------------ palette
+// usual Battleship colors: blue water, red hits, white misses
 static const Color BG        = {16, 24, 40, 255};
 static const Color PANEL     = {24, 36, 58, 255};
 static const Color PANEL_HI  = {34, 50, 80, 255};
@@ -28,6 +33,7 @@ static const Color IN_TXT    = {253, 224, 71, 255};
 static const float GRID_PX = CELL * GRID;
 static const float GRID_TOP = 160.0f;
 
+// worked out once and reused (the window never changes size)
 const Layout& layout() {
     static Layout L = [] {
         Layout l;
@@ -42,6 +48,7 @@ const Layout& layout() {
     return L;
 }
 
+// distance from the grid corner / cell size = which cell
 bool cellAt(const Rectangle& g, Vector2 m, int& row, int& col) {
     if (!CheckCollisionPointRec(m, g)) return false;
     col = (int)((m.x - g.x) / CELL);
@@ -58,6 +65,7 @@ static Vector2 cellCenter(const Rectangle& g, int row, int col) {
     return {g.x + col * CELL + CELL / 2, g.y + row * CELL + CELL / 2};
 }
 
+// raylib draws text from the left, so measure it to center it
 static void textCentered(const char* t, float cx, float y, int size, Color c) {
     DrawText(t, (int)(cx - MeasureText(t, size) / 2.0f), (int)y, size, c);
 }
@@ -68,6 +76,7 @@ static void drawX(const Rectangle& r, float pad, float thick, Color c) {
 }
 
 // Water, labels A..J / 1..10, grid lines, title.
+// active = yellow border on the grid you should be using right now
 static void drawGridBase(const Rectangle& g, const char* title, bool active) {
     textCentered(title, g.x + g.width / 2, g.y - 52, 22, active ? ACCENT : TEXT);
     for (int c = 0; c < GRID; ++c) {
@@ -87,6 +96,7 @@ static void drawGridBase(const Rectangle& g, const char* title, bool active) {
                          active ? ACCENT : PANEL_HI);
 }
 
+// one rounded bar per ship instead of separate squares
 static Rectangle shipRect(const Rectangle& g, const Placement& p, int len) {
     Rectangle a = cellRect(g, p.row, p.col);
     float w = p.vertical ? CELL : CELL * len;
@@ -102,6 +112,7 @@ static void drawShip(const Rectangle& g, const Placement& p, int len, Color fill
 
 // ------------------------------------------------------------------ grids
 
+// YOUR FLEET: our ships plus where they shot at us
 static void drawOwnGrid(const ClientState& s, double now) {
     const Rectangle& g = layout().own;
     bool placing = s.phase == Phase::Placing;
@@ -111,12 +122,13 @@ static void drawOwnGrid(const ClientState& s, double now) {
         if (s.placed[i])
             drawShip(g, s.fleet[i], SHIPS[i].len, s.sunk[i] ? SHIP_SUNK : SHIP, SHIP_EDGE);
 
+    // pulses until the server answers
     if (s.pendingShip >= 0) {   // sent PLACE, waiting for PLACE_OK
         float a = 0.45f + 0.25f * (float)std::sin(now * 8.0);
         drawShip(g, s.pendingPlace, SHIPS[s.pendingShip].len, Fade(SHIP, a), Fade(SHIP_EDGE, a));
     }
 
-    // Ghost ship under the mouse while placing.
+    // Ghost ship under the mouse while placing (green = fits, red = doesn't).
     int next = s.nextShipToPlace();
     int r, c;
     if (placing && next >= 0 && s.pendingShip < 0 && cellAt(g, GetMousePosition(), r, c)) {
@@ -131,6 +143,7 @@ static void drawOwnGrid(const ClientState& s, double now) {
         }
     }
 
+    // their shots: red X = hit, dot = miss
     for (int rr = 0; rr < GRID; ++rr)
         for (int cc = 0; cc < GRID; ++cc) {
             Rectangle cr = cellRect(g, rr, cc);
@@ -142,8 +155,10 @@ static void drawOwnGrid(const ClientState& s, double now) {
         }
 }
 
+// ENEMY WATERS: only what our shots found out
 static void drawEnemyGrid(const ClientState& s, double now) {
     const Rectangle& g = layout().enemy;
+    // can we shoot right now? (controls the highlight and crosshair)
     bool firing = s.phase == Phase::Playing && s.myTurn && s.pendingRow < 0;
     drawGridBase(g, "ENEMY WATERS", firing);
 
@@ -178,7 +193,7 @@ static void drawEnemyGrid(const ClientState& s, double now) {
         DrawRectangleLinesEx(cellRect(g, s.pendingRow, s.pendingCol), 3.0f, Fade(ACCENT, a));
     }
 
-    // Crosshair on the hovered cell.
+    // Crosshair on the hovered cell (red if we already shot there).
     if (hovering && firing) {
         Rectangle cr = cellRect(g, hr, hc);
         bool fresh = s.enemy[hr][hc] == Mark::None || s.rawMode;
@@ -190,7 +205,7 @@ static void drawEnemyGrid(const ClientState& s, double now) {
     }
 }
 
-// Ship roster under each grid.
+// Ship roster under each grid. For the enemy we only know which ones we sank.
 static void drawRoster(const Rectangle& g, const bool* doneFlags, const bool* sunkFlags,
                        const char* caption, int highlight) {
     float y = g.y + g.height + 16;
@@ -214,6 +229,7 @@ static void drawRoster(const Rectangle& g, const bool* doneFlags, const bool* su
     }
 }
 
+// key between the two grids
 static void drawLegend() {
     const Layout& L = layout();
     float x = L.own.x + L.own.width + 34;
@@ -249,6 +265,7 @@ static std::string phaseText(const ClientState& s) {
     return "";
 }
 
+// the line under the header that tells you what to do next
 static void drawBanner(const ClientState& s, double now) {
     std::string msg;
     Color col = TEXT;
@@ -294,6 +311,8 @@ static void drawHeader(const ClientState& s) {
     }
 }
 
+// Status bar + protocol log, shown on every screen so you can
+// watch the messages go back and forth.
 static void drawStatusAndLog(const ClientState& s) {
     float y = 596;
     DrawRectangle(0, (int)y, SCREEN_W, 30, PANEL_HI);
@@ -308,7 +327,7 @@ static void drawStatusAndLog(const ClientState& s) {
         DrawText(raw, SCREEN_W - 16 - MeasureText(raw, 16), (int)y + 8, 16, BAD);
     }
 
-    // Protocol log: newest at the bottom.
+    // Protocol log: newest at the bottom. Green = sent, yellow = received, red = ERR.
     float top = y + 34;
     DrawRectangle(0, (int)top - 4, SCREEN_W, SCREEN_H - (int)top + 4, {10, 16, 28, 255});
     const int lineH = 18;
@@ -366,6 +385,7 @@ static void drawConnectScreen(const ClientState& s, double now) {
     }
 }
 
+// dims the boards and shows who won
 static void drawGameOver(const ClientState& s) {
     DrawRectangle(0, 0, SCREEN_W, 596, Fade(BLACK, 0.55f));
     Rectangle box = {SCREEN_W / 2.0f - 260, 200, 520, 190};

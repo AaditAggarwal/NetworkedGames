@@ -1,16 +1,16 @@
-// conn.h - the network interface the client GUI uses.
+// conn.h - the network functions the GUI uses.
 //
-// The GUI (role 4) only calls these functions. The implementation (socket
-// creation, non-blocking connect, send/recv, splitting the byte stream on '\n')
-// belongs to Networking (role 1), e.g. as a thin wrapper over common/net.h's
-// socket helpers and LineReader. The GUI calls poll() once per frame, so no
-// function here may block.
+// The GUI never touches sockets directly. It only calls these, and
+// client/conn.cpp (networking side, built on common/net.h) does the real work.
+// Messages are text lines ending in '\n', since TCP doesn't keep message
+// boundaries on its own. poll() runs every frame, so nothing here can block.
 #pragma once
 
 #include <string>
 
 class Conn {
 public:
+    // Connecting -> Connected, then Closed (someone hung up) or Failed (error)
     enum class Status { Idle, Connecting, Connected, Failed, Closed };
 
     Conn();
@@ -39,6 +39,6 @@ public:
     const std::string& peer() const;    // "ip:port" of the server, for the status strip
 
 private:
-    struct Impl;   // defined by the networking implementation
+    struct Impl;   // socket details stay hidden in conn.cpp
     Impl* impl_;
 };
