@@ -3,16 +3,17 @@
 
 #include "../common/net.h"
 
+//socket details kept out of conn.h, away from raylib
 struct Conn::Impl {
-    Connector c;
-    sock_t s = BAD_SOCK;
+    Connector c;              //does the non-blocking connect
+    sock_t s = BAD_SOCK;      //the socket once connected
     LineReader r;
     Status st = Status::Idle;
     std::string err, peer;
 };
 
 Conn::Conn() : impl_(new Impl) {
-    static bool inited = netInit();
+    static bool inited = netInit();   //once per program
     (void)inited;
 }
 

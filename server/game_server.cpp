@@ -4,11 +4,13 @@
 
 #include "game.h"
 
+//seconds from a clock that never jumps, for turn timeouts
 static double nowSec() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
+//slot 0 -> "P1", slot 1 -> "P2"
 static std::string tag(int p) { return "P" + std::to_string(p + 1); }
 
 GameServer::GameServer(double turnTimeoutSec) : timeout_(turnTimeoutSec), game_(new Game(turnTimeoutSec)) {}
