@@ -24,4 +24,8 @@ const Layout& layout();
 // Mouse position -> cell inside a grid. False if outside.
 bool cellAt(const Rectangle& grid, Vector2 mouse, int& row, int& col);
 
+// Scale the 1040x760 layout to the window size, and the mouse with it.
+// Call once per frame before input.
+void fitToWindow();
+
 void drawFrame(const ClientState& s, double now);

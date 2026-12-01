@@ -20,9 +20,12 @@ endif()
 add_executable(battleship_server server/main.cpp)
 target_link_libraries(battleship_server PRIVATE core)
 
+# run them all with: ctest --test-dir build
+enable_testing()
 foreach(t test_board test_game test_net)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE core)
+  add_test(NAME ${t} COMMAND ${t})
 endforeach()
 
 # the GUI needs raylib: installed, or downloaded once with -DFETCH_RAYLIB=ON

@@ -403,9 +403,23 @@ static void drawGameOver(const ClientState& s) {
     textCentered("Press N for a new connection, ESC to quit", SCREEN_W / 2.0f, 350, 18, DIM);
 }
 
+// zoom and centre the layout, bars on the sides keep the shape
+static Camera2D g_fit = {{0, 0}, {0, 0}, 0.0f, 1.0f};
+
+void fitToWindow() {
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    float scale = std::fmin(sw / SCREEN_W, sh / SCREEN_H);
+    g_fit.zoom = scale;
+    g_fit.offset = {(sw - SCREEN_W * scale) / 2, (sh - SCREEN_H * scale) / 2};
+    // GetMousePosition() then returns layout coordinates
+    SetMouseOffset(-(int)g_fit.offset.x, -(int)g_fit.offset.y);
+    SetMouseScale(1 / scale, 1 / scale);
+}
+
 void drawFrame(const ClientState& s, double now) {
     BeginDrawing();
     ClearBackground(BG);
+    BeginMode2D(g_fit);
 
     if (s.phase == Phase::Connect || s.phase == Phase::Connecting) {
         drawConnectScreen(s, now);
@@ -422,5 +436,6 @@ void drawFrame(const ClientState& s, double now) {
         if (s.phase == Phase::GameOver) drawGameOver(s);
     }
     drawStatusAndLog(s);
+    EndMode2D();
     EndDrawing();
 }

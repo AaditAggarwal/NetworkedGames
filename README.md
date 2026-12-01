@@ -44,6 +44,7 @@ battleship join 192.168.1.23 5000 Bob
 | Placing ships | Mouse over YOUR FLEET to preview, **R** or right-click to rotate, left-click to place |
 | Your turn | Left-click a square in ENEMY WATERS to fire |
 | Game over | **N** for a new game, **Esc** to quit |
+| Any time | **F11** fullscreen. The window can also be resized or maximized |
 | Any time | **F1** turns on RAW MODE, which skips the window's own checks so you can see the server reject bad moves |
 
 The bottom of the window logs every message sent (`>`) and received (`<`).
@@ -98,7 +99,7 @@ build/test_net      # real connections on this computer, including a full game t
 
 ## The messages
 
-Messages are plain text, one per line. You can also play by typing into `nc <host-ip> 5000`.
+You can play by typing into `nc <host-ip> 5000`.
 
 What the player sends:
 
@@ -163,4 +164,5 @@ Uses the operating system's built-in sockets (Winsock on Windows, sockets on Mac
 | "connection refused" | Nobody is hosting at that IP and port. Check both |
 | "no answer from the host" | Wrong IP, a firewall, or not on the same network. Try a phone hotspot |
 | "port already in use" | Something else is using that port. Use a different port, like 5001 |
-| The host shows more than one address | Use the one that starts with `192.168.` or `10.` on the network you're both on |
+| The joiner can't connect but the IP is right | Windows treats the Wi-Fi as **Public** and the firewall blocks it. Set the Wi-Fi to **Private** (Settings → Network → Wi-Fi → your network), or allow `battleship.exe` on Public networks in Windows Firewall |
+| The address changed | The IP comes from whatever network you're on, so it is different at home and in class. Always use the one the host screen shows that day |

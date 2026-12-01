@@ -53,8 +53,9 @@ int main(int argc, char** argv) {
         if (argc > a + 2) s.name = argv[a + 2];
     }
 
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(SCREEN_W, SCREEN_H, "Battleship - CS 4390");
+    SetWindowMinSize(SCREEN_W / 2, SCREEN_H / 2);
     SetTargetFPS(60);
 
     Conn conn;
@@ -106,6 +107,10 @@ int main(int argc, char** argv) {
         } else {
             helloSent = false;
         }
+
+        // F11: fullscreen without changing the monitor's resolution
+        if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
+        fitToWindow();
 
         handleInput(s, conn, now);
         drawFrame(s, now);
