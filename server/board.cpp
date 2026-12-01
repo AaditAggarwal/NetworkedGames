@@ -22,12 +22,14 @@ void Board::reset() {
 //placing
 
 //puts a ship with its top-left end at (row, col), going right or down
+//ships can touch but can't overlap
 PlaceError Board::place(int ship, int row, int col, bool vertical) {
     if (ship < 0 || ship >= NUM_SHIPS) return PlaceError::UnknownShip;
     if (placed_[ship]) return PlaceError::AlreadyPlaced;
 
     int len = SHIPS[ship].len;
     //check every cell first so a rejected placement leaves the board untouched
+    //each step goes down for V or right for H
     for (int k = 0; k < len; ++k) {
         int r = row + (vertical ? k : 0);
         int c = col + (vertical ? 0 : k);
@@ -56,9 +58,11 @@ bool Board::allPlaced() const {
 //playing
 
 //fires at a cell and says miss, hit or sunk, or why the shot was rejected
+//marks the cell, finds the ship there and adds a hit to it
 ShotResult Board::fire(int row, int col) {
     ShotResult res;
-    //rejected shots return early before anything is marked
+    //rejected shots return early before anything is marked, so the server can send ERR and keep the turn
+    //this also stops the same cell counting as two hits
     if (!inBounds(row, col)) { res.shot = Shot::OutOfBounds; return res; }
     if (fired_[row][col]) { res.shot = Shot::AlreadyFired; return res; }
 
@@ -78,6 +82,7 @@ bool Board::isSunk(int ship) const {
 }
 
 //true when no ships are left, the shooter wins
+//checked after every hit so the game ends on the shot that sinks the last ship
 bool Board::allSunk() const {
     return shipsLeft() == 0;
 }
@@ -102,6 +107,7 @@ bool Board::firedAt(int row, int col) const {
 }
 
 //ships show as the first letter of their name, X = hit, o = miss, . = water
+//only for the server log, it shows where the ships are so it never goes to a client
 std::string Board::render() const {
     std::string out = "   1 2 3 4 5 6 7 8 9 10\n";
     for (int r = 0; r < GRID; ++r) {
@@ -123,6 +129,7 @@ std::string Board::render() const {
 //protocol text
 
 //reason sent after "ERR " when a PLACE is rejected
+//no newlines since every protocol message is one line
 const char* placeErrorText(PlaceError e) {
     switch (e) {
     case PlaceError::None:          return "ok";
@@ -144,6 +151,8 @@ const char* shotErrorText(Shot s) {
 }
 
 //result part of RESULT and OPP_FIRED, the ship name only goes with SUNK
+//only say which ship on SUNK, naming it on every HIT would give away too much
+//the server adds "RESULT B7 " or "OPP_FIRED B7 " in front
 std::string shotToken(const ShotResult& r) {
     switch (r.shot) {
     case Shot::Miss: return "MISS";

@@ -30,6 +30,7 @@ static const Color BAD       = {248, 113, 113, 255};
 static const Color OUT_TXT   = {134, 239, 172, 255};
 static const Color IN_TXT    = {253, 224, 71, 255};
 
+//size of one whole grid in pixels, and how far down the window both grids start
 static const float GRID_PX = CELL * GRID;
 static const float GRID_TOP = 160.0f;
 
@@ -57,10 +58,12 @@ bool cellAt(const Rectangle& g, Vector2 m, int& row, int& col) {
     return true;
 }
 
+//screen rectangle for one cell, the reverse of cellAt
 static Rectangle cellRect(const Rectangle& g, int row, int col) {
     return {g.x + col * CELL, g.y + row * CELL, CELL, CELL};
 }
 
+//middle of a cell, used for the miss dots and the crosshair
 static Vector2 cellCenter(const Rectangle& g, int row, int col) {
     return {g.x + col * CELL + CELL / 2, g.y + row * CELL + CELL / 2};
 }
@@ -70,6 +73,7 @@ static void textCentered(const char* t, float cx, float y, int size, Color c) {
     DrawText(t, (int)(cx - MeasureText(t, size) / 2.0f), (int)y, size, c);
 }
 
+//two diagonal lines inside r, the mark for a hit
 static void drawX(const Rectangle& r, float pad, float thick, Color c) {
     DrawLineEx({r.x + pad, r.y + pad}, {r.x + r.width - pad, r.y + r.height - pad}, thick, c);
     DrawLineEx({r.x + r.width - pad, r.y + pad}, {r.x + pad, r.y + r.height - pad}, thick, c);
@@ -104,6 +108,7 @@ static Rectangle shipRect(const Rectangle& g, const Placement& p, int len) {
     return {a.x + 3, a.y + 3, w - 6, h - 6};
 }
 
+//draws one ship as a rounded bar, colors are passed in so the same code does placed, pending and sunk ships
 static void drawShip(const Rectangle& g, const Placement& p, int len, Color fill, Color edge) {
     Rectangle r = shipRect(g, p, len);
     DrawRectangleRounded(r, 0.45f, 6, fill);
@@ -162,6 +167,7 @@ static void drawEnemyGrid(const ClientState& s, double now) {
     bool firing = s.phase == Phase::Playing && s.myTurn && s.pendingRow < 0;
     drawGridBase(g, "ENEMY WATERS", firing);
 
+    //cell under the mouse, if any
     int hr = -1, hc = -1;
     bool hovering = s.phase == Phase::Playing && cellAt(g, GetMousePosition(), hr, hc);
 
@@ -254,6 +260,7 @@ static void drawLegend() {
 
 // ------------------------------------------------------------------ strips
 
+//short word for where the game is at, shown in the status bar
 static std::string phaseText(const ClientState& s) {
     switch (s.phase) {
     case Phase::Connect:    return "NOT CONNECTED";
@@ -297,6 +304,7 @@ static void drawBanner(const ClientState& s, double now) {
     textCentered(msg.c_str(), SCREEN_W / 2.0f, 74, 18, col);
 }
 
+//top bar: title, our name and player number, and the score once the battle starts
 static void drawHeader(const ClientState& s) {
     DrawRectangle(0, 0, SCREEN_W, 58, PANEL);
     DrawText("BATTLESHIP", 24, 14, 30, TEXT);
@@ -331,6 +339,7 @@ static void drawStatusAndLog(const ClientState& s) {
     float top = y + 34;
     DrawRectangle(0, (int)top - 4, SCREEN_W, SCREEN_H - (int)top + 4, {10, 16, 28, 255});
     const int lineH = 18;
+    //only the newest lines that fit on screen are drawn
     int rows = (int)((SCREEN_H - top - 4) / lineH);
     int start = (int)s.log.size() - rows;
     if (start < 0) start = 0;
@@ -346,6 +355,7 @@ static void drawStatusAndLog(const ClientState& s) {
 
 // ------------------------------------------------------------------ screens
 
+//start screen: the ip, port and name boxes plus the JOIN and HOST buttons
 static void drawConnectScreen(const ClientState& s, double now) {
     const Layout& L = layout();
     textCentered("BATTLESHIP", SCREEN_W / 2.0f, 110, 56, TEXT);
@@ -361,6 +371,7 @@ static void drawConnectScreen(const ClientState& s, double now) {
         bool focused = editable && s.focus == i;
         DrawRectangleLinesEx(f, 2.0f, focused ? ACCENT : PANEL_HI);
         std::string v = *vals[i];
+        //blinking cursor, on for half of every second
         if (focused && std::fmod(now, 1.0) < 0.5) v += "_";
         DrawText(v.c_str(), (int)f.x + 10, (int)f.y + 10, 20, TEXT);
     }
@@ -416,6 +427,8 @@ void fitToWindow() {
     SetMouseScale(1 / scale, 1 / scale);
 }
 
+//draws one whole frame, called once per loop in main.cpp
+//only reads the state, so drawing can never change the game
 void drawFrame(const ClientState& s, double now) {
     BeginDrawing();
     ClearBackground(BG);
@@ -433,6 +446,7 @@ void drawFrame(const ClientState& s, double now) {
         int next = s.phase == Phase::Placing ? s.nextShipToPlace() : -1;
         drawRoster(L.own, s.placed, s.sunk, "Your fleet", next);
         drawRoster(L.enemy, nullptr, s.enemySunk, "Enemy fleet (sunk = red)", -1);
+        //drawn last so it sits on top of the boards
         if (s.phase == Phase::GameOver) drawGameOver(s);
     }
     drawStatusAndLog(s);

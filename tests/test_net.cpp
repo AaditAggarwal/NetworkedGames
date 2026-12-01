@@ -1,3 +1,5 @@
+//networking tests over real sockets on this computer (127.0.0.1), no second machine needed
+//same no-framework style as test_board.cpp and test_game.cpp
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -9,18 +11,23 @@
 #include "../server/game_server.h"
 
 
+//how many CHECKs failed across all tests
 static int g_failures = 0;
+//list of every test, filled before main runs
 static std::vector<std::pair<const char*, std::function<void()>>>& registry() {
     static std::vector<std::pair<const char*, std::function<void()>>> r;
     return r;
 }
+//adds a test to the registry when the program starts
 struct Registrar {
     Registrar(const char* name, std::function<void()> fn) { registry().push_back({name, fn}); }
 };
+//TEST(name) { ... } declares a test and registers it
 #define TEST(name)                                         \
     static void name();                                    \
     static Registrar reg_##name(#name, name);              \
     static void name()
+//CHECK prints the failing line and keeps going instead of stopping
 #define CHECK(cond)                                                        \
     do {                                                                   \
         if (!(cond)) {                                                     \
@@ -30,8 +37,11 @@ struct Registrar {
     } while (0)
 
 
+//tests use 5099 and up so they don't clash with a real game on 5000
+//each test gets its own port so a socket still closing from the last test can't get in the way
 static const uint16_t PORT = 5099;
 
+//polls both sides until both are connected, gives up after about 5s
 static bool waitBoth(Connector& a, Connector& b) {
     for (int i = 0; i < 500; ++i) {
         a.poll();
@@ -42,6 +52,8 @@ static bool waitBoth(Connector& a, Connector& b) {
     return false;
 }
 
+//keeps reading until `want` full lines came in or about 1s passes
+//sockets are non-blocking so data may not be there yet, that's why it retries
 static std::vector<std::string> readLines(LineReader& r, sock_t s, size_t want) {
     std::vector<std::string> got;
     std::string line;
@@ -53,6 +65,7 @@ static std::vector<std::string> readLines(LineReader& r, sock_t s, size_t want) 
     return got;
 }
 
+//the GUI's way of connecting: host and join without blocking, then send lines and close
 TEST(connector_host_and_join_without_blocking) {
     Connector h, j;
     CHECK(h.hostStart(PORT));
@@ -81,6 +94,7 @@ TEST(connector_host_and_join_without_blocking) {
     closeSock(a);
 }
 
+//the simple blocking versions, the host waits on another thread since accept() blocks
 TEST(blocking_host_and_join) {
     sock_t hs = BAD_SOCK;
     std::thread t([&] { hs = hostAndWait(PORT + 1); });
@@ -97,6 +111,7 @@ TEST(blocking_host_and_join) {
     closeSock(js);
 }
 
+//joining fails with a readable error: bad ip, nobody listening, or no answer at all
 TEST(join_errors) {
     Connector j;
     CHECK(!j.joinStart("not-an-ip", PORT));
@@ -117,6 +132,7 @@ TEST(join_errors) {
     std::printf("  unroutable: %s\n", k.error().c_str());
 }
 
+//a second host on the same port fails with "port already in use"
 TEST(host_port_in_use) {
     Connector a, b;
     CHECK(a.hostStart(PORT + 3));
@@ -124,6 +140,7 @@ TEST(host_port_in_use) {
     std::printf("  second host: %s\n", b.error().c_str());
 }
 
+//the addresses the host shows to the other player, 127.x is left out since it only works on this computer
 TEST(local_addresses_listed) {
     std::vector<std::string> ips = localAddresses();
     std::printf("  local:");
@@ -132,6 +149,7 @@ TEST(local_addresses_listed) {
     for (auto& ip : ips) CHECK(ip.rfind("127.", 0) != 0);
 }
 
+//a fake player for the server test: its socket, its line reader, and every line it got
 struct Client {
     sock_t s = BAD_SOCK;
     LineReader r;
@@ -149,6 +167,7 @@ static bool serve(GameServer& srv, Client& c, size_t want) {
     return c.got.size() >= want;
 }
 
+//connects a fake player, stepping the server meanwhile so it can accept() on the same thread
 static Client joinServer(GameServer& srv, uint16_t port) {
     Client c;
     Connector j;
@@ -159,6 +178,7 @@ static Client joinServer(GameServer& srv, uint16_t port) {
     return c;
 }
 
+//the real server with real sockets: join, third player rejected, place, fire, and a disconnect
 TEST(game_server_over_loopback) {
     const uint16_t port = PORT + 4;
     GameServer srv;
@@ -204,6 +224,7 @@ TEST(game_server_over_loopback) {
     CHECK(!srv.running());
 }
 
+//starts the socket library, runs every test, exit code 1 if any check failed
 int main() {
     if (!netInit()) { std::printf("netInit failed\n"); return 1; }
     for (auto& t : registry()) {

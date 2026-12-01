@@ -29,6 +29,7 @@ int ClientState::nextShipToPlace() const {
     return -1;
 }
 
+//true once the server has said PLACE_OK for all 5 ships
 bool ClientState::allPlaced() const {
     for (int i = 0; i < NUM_SHIPS; ++i)
         if (!placed[i]) return false;
@@ -57,12 +58,14 @@ bool ClientState::fits(int ship, int row, int col, bool vert) const {
     return b.place(ship, row, col, vert) == PlaceError::None;
 }
 
+//enemy ships we haven't sunk yet, for the score line
 int ClientState::enemyShipsLeft() const {
     int n = 0;
     for (bool s : enemySunk) n += !s;
     return n;
 }
 
+//our ships still afloat, for the score line
 int ClientState::myShipsLeft() const {
     int n = 0;
     for (bool s : sunk) n += !s;
@@ -74,11 +77,13 @@ int ClientState::myShipsLeft() const {
 // save a message for the log strip and print it to the terminal too
 void ClientState::addLog(bool outgoing, const std::string& text) {
     log.push_back({outgoing, text});
+    //only keep the last 200, the strip can't show more and a long game shouldn't keep growing it
     while (log.size() > 200) log.pop_front();
     std::printf("%s %s\n", outgoing ? ">" : "<", text.c_str());
     std::fflush(stdout);
 }
 
+//show a message in the banner, the time is saved so it can fade out after a few seconds
 void ClientState::setNotice(const std::string& text, double now, bool error) {
     notice = text;
     noticeError = error;
@@ -162,6 +167,7 @@ void ClientState::handleLine(const std::string& line, double now) {
         waiting = false;
         pendingShip = -1;
     } else if (cmd == "YOUR_TURN") {
+        //YOUR_TURN / OPP_TURN also mean the game started, in case START was missed
         if (phase == Phase::Placing) phase = Phase::Playing;
         myTurn = true;
         turnKnown = true;
