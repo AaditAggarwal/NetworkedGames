@@ -15,6 +15,7 @@ void sendMsg(ClientState& s, Conn& conn, const std::string& line) {
     if (conn.send(line)) s.addLog(true, line);
 }
 
+//JOIN pressed: check the boxes, then start a non-blocking connect so the window doesn't freeze
 void beginConnect(ClientState& s, Conn& conn, double now) {
     int port = std::atoi(s.port.c_str());
     if (s.host.empty() || port <= 0 || port > 65535) {
@@ -102,6 +103,7 @@ static void playingInput(ClientState& s, Conn& conn, double now) {
     sendMsg(s, conn, "FIRE " + cellName(r, c));
 }
 
+//called once a frame, sends the mouse and keys to whichever screen we're on
 void handleInput(ClientState& s, Conn& conn, double now) {
     if (IsKeyPressed(KEY_F1)) s.rawMode = !s.rawMode;
 

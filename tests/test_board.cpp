@@ -37,6 +37,7 @@ struct Registrar {
 enum { CARRIER, BATTLESHIP, CRUISER, SUBMARINE, DESTROYER };
 
 //a legal fleet: every ship horizontal, one per row, rows a, c, e, g, i
+//rows b, d, f, h, j are empty so tests have water to miss on
 static Board fullBoard() {
     Board b;
     for (int i = 0; i < NUM_SHIPS; ++i) b.place(i, i * 2, 0, false);

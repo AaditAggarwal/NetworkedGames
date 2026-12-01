@@ -38,10 +38,12 @@ static void beginHost(ClientState& s, Conn& conn, GameServer& server, double now
     if (s.joinAt.empty()) s.joinAt = "this computer's IP, port " + s.port;
 }
 
+//reads the command line, opens the window, then runs one network + input + draw pass per frame
 int main(int argc, char** argv) {
     // command-line args just fill in the connect screen
     ClientState s;
     std::string mode = argc > 1 ? argv[1] : "";
+    //a = where the ip / port args start, after "join" or right away if no mode word was given
     int a = (mode == "host" || mode == "join") ? 2 : 1;
     if (mode == "host") {
         if (argc > 2) s.port = argv[2];
@@ -53,6 +55,7 @@ int main(int argc, char** argv) {
         if (argc > a + 2) s.name = argv[a + 2];
     }
 
+    //smoother edges and no tearing, 60 fps is plenty for a turn-based game
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(SCREEN_W, SCREEN_H, "Battleship - CS 4390");
     SetTargetFPS(60);
