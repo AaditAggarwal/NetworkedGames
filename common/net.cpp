@@ -262,11 +262,13 @@ void waitReadable(const std::vector<sock_t>& socks, int ms) {
 }
 
 std::vector<std::string> localAddresses() {
-    std::vector<std::string> out;
-    auto add = [&](in_addr ia) {
+    //real: adapters that reach a router. other: VMware, VPN, WSL and similar
+    std::vector<std::string> real, other;
+    auto add = [&](in_addr ia, bool isReal) {
         char ip[INET_ADDRSTRLEN] = {};
         inet_ntop(AF_INET, &ia, ip, sizeof ip);
-        if (std::strncmp(ip, "127.", 4) != 0) out.push_back(ip);
+        if (std::strncmp(ip, "127.", 4) == 0 || std::strncmp(ip, "169.254.", 8) == 0) return;   //loopback, no DHCP
+        (isReal ? real : other).push_back(ip);
     };
 #ifdef _WIN32
     ULONG size = 16 * 1024;
@@ -274,24 +276,29 @@ std::vector<std::string> localAddresses() {
     ULONG rc;
     do {
         buf.resize(size);
-        rc = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
-                                  nullptr, (IP_ADAPTER_ADDRESSES*)buf.data(), &size);
+        rc = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER |
+                                  GAA_FLAG_INCLUDE_GATEWAYS, nullptr, (IP_ADAPTER_ADDRESSES*)buf.data(), &size);
     } while (rc == ERROR_BUFFER_OVERFLOW);
-    if (rc != NO_ERROR) return out;
+    if (rc != NO_ERROR) return real;
     for (auto* ad = (IP_ADAPTER_ADDRESSES*)buf.data(); ad; ad = ad->Next) {
         if (ad->OperStatus != IfOperStatusUp) continue;
+        bool hasGateway = ad->FirstGatewayAddress != nullptr;
         for (auto* u = ad->FirstUnicastAddress; u; u = u->Next)
-            if (u->Address.lpSockaddr->sa_family == AF_INET) add(((sockaddr_in*)u->Address.lpSockaddr)->sin_addr);
+            if (u->Address.lpSockaddr->sa_family == AF_INET) add(((sockaddr_in*)u->Address.lpSockaddr)->sin_addr, hasGateway);
     }
 #else
+    static const char* virt[] = {"vmnet", "vboxnet", "docker", "br-", "veth", "virbr", "utun", "tun", "tap"};
     ifaddrs* list = nullptr;
-    if (getifaddrs(&list) != 0) return out;
-    for (ifaddrs* i = list; i; i = i->ifa_next)
-        if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && (i->ifa_flags & IFF_UP))
-            add(((sockaddr_in*)i->ifa_addr)->sin_addr);
+    if (getifaddrs(&list) != 0) return real;
+    for (ifaddrs* i = list; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
+        bool isReal = true;
+        for (const char* v : virt) isReal = isReal && std::strncmp(i->ifa_name, v, std::strlen(v)) != 0;
+        add(((sockaddr_in*)i->ifa_addr)->sin_addr, isReal);
+    }
     freeifaddrs(list);
 #endif
-    return out;
+    return real.empty() ? other : real;
 }
 
 
